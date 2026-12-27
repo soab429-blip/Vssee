@@ -1,0 +1,46 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -q -o box-launcher.zip -d project
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install SDK packages
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Create throwaway signing key
+        run: |
+          rm -f project/signing.properties
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass android -keypass android \
+            -alias ci -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CI"
+
+      - name: Build
+        working-directory: project
+        env:
+          STORE_FILE: ${{ runner.temp }}/ci.jks
+          STORE_PASSWORD: android
+          KEY_ALIAS: ci
+          KEY_PASSWORD: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: box-launcher-apks
+          path: project/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
